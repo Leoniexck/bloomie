@@ -37,8 +37,8 @@ def main():
         ]
 
         for position in positions:
-            mc.send_angles(position, 25)
-            time.sleep(1)
+            mc.send_angles(position, 10)
+            time.sleep(2)
         
         # Get current angles to verify position
         current_angles = mc.get_angles()

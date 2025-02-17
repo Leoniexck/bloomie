@@ -1,117 +1,63 @@
 #!/usr/bin/env python3
-import time
 import rospy
-# import math
-# from sensor_msgs.msg import JointState
-from std_msgs.msg import Float32MultiArray  # For finger coordinates
-import pymycobot
-from pymycobot.mycobot import MyCobot
+import sys
+import moveit_commander
+from geometry_msgs.msg import PoseStamped
+from tf.transformations import quaternion_from_euler
 
-# Callback function to handle received finger coordinates
-def finger_coordinates_callback(msg):
-    # Assuming the message contains the index finger's X, Y, and distance
-    index_x = msg.data[0]  # X coordinate of the index finger
-    index_y = msg.data[1]  # Y coordinate of the index finger
-    distance = msg.data[2]  # Distance value (could be used for scaling robot movement)
+class MoveItDemo:
+    def __init__(self):
+        # Initialize MoveIt! and ROS
+        moveit_commander.roscpp_initialize(sys.argv)
+        rospy.init_node("moveit_demo", anonymous=True)
 
-    # Log the received coordinates
-    rospy.loginfo(f"Received Finger Coordinates: X={index_x}, Y={index_y}, Distance={distance}")
+        # Create MoveIt! scene and arm group
+        self.scene = moveit_commander.PlanningSceneInterface()
+        self.arm = moveit_commander.MoveGroupCommander("arm_group")
 
-    # Convert finger coordinates to robot joint angles (this is an example mapping)
-    joint_angles = map_finger_to_joint_angles(index_x, index_y, distance)
-    
-    # Send the calculated joint angles to the robot
-    move_robot_mock(joint_angles)
+        # Reference frame
+        self.reference_frame = "joint1"
+        self.arm.set_pose_reference_frame(self.reference_frame)
 
-# Function to map finger coordinates to joint angles (example mapping)
-def map_finger_to_joint_angles(index_x, index_y, distance):
-    # Example logic for mapping coordinates to joint angles
-    # You can adjust this mapping to suit the specific robot configuration and desired movements
-    joint_angles = [
-        index_x * 5,     # First joint (X-coordinate scaled)
-        index_y * -5,    # Second joint (Y-coordinate scaled)
-        distance * 2,    # Third joint (Distance value scaled)
-        0, 0, 0          # Remaining joints (set to zero for simplicity)
-    ]
-    return joint_angles
+        # Allow replanning
+        self.arm.allow_replanning(True)
 
-# # Function to move the robot using given joint angles
-# def move_robot(angles):
-#     try:
-#         # Initialize the MyCobot object
-#         port = rospy.get_param("~port", "/dev/ttyUSB0")
-#         baud = rospy.get_param("~baud", 115200)
-#         mc = MyCobot(port, baud)
-        
-#         # Wait for robot to initialize
-#         time.sleep(0.5)
-        
-#         # Move the robot with the given joint angles
-#         mc.send_angles(angles, 10)
-        
-#         # Optionally log the current angles to verify the position
-#         current_angles = mc.get_angles()
-#         rospy.loginfo(f"Robot joint angles: {current_angles}")
-        
-#     except Exception as e:
-#         rospy.logerr(f"Error moving robot: {e}")
+        # Set tolerances
+        self.arm.set_goal_position_tolerance(0.01)
+        self.arm.set_goal_orientation_tolerance(0.05)
 
-def move_robot_mock(angles):
-    rospy.loginfo(f"Simulating robot movement with angles: {angles}")
+    def move_to_pose(self):
+        # Move to the initial position
+        self.arm.set_named_target("init_pose")
+        self.arm.go()
+        rospy.sleep(2)
 
-def main():
-    # Initialize the ROS node
-    rospy.init_node("mycobot_control_subscriber", anonymous=True)
+        # Define target pose
+        target_pose = PoseStamped()
+        target_pose.header.frame_id = self.reference_frame
+        target_pose.header.stamp = rospy.Time.now()
+        target_pose.pose.position.x = 0.132
+        target_pose.pose.position.y = -0.150
+        target_pose.pose.position.z = 0.075
 
-    # Subscribe to the topic where the camera publishes finger coordinates
-    rospy.Subscriber("/finger_coordinates", Float32MultiArray, finger_coordinates_callback)
+        # Convert Euler angles to Quaternion
+        quat = quaternion_from_euler(0, 1.0, 0)
+        target_pose.pose.orientation.x = quat[0]
+        target_pose.pose.orientation.y = quat[1]
+        target_pose.pose.orientation.z = quat[2]
+        target_pose.pose.orientation.w = quat[3]
 
-    # Keep the node running to listen for incoming messages
-    rospy.spin()
+        # Plan and execute movement
+        self.arm.set_pose_target(target_pose)
+        self.arm.go()
+        rospy.sleep(2)
+
+    def run(self):
+        self.move_to_pose()
+
+        # Shutdown MoveIt! properly
+        moveit_commander.roscpp_shutdown()
 
 if __name__ == "__main__":
-    main()
-
-# def main():
-#     # Initialize ROS node
-#     rospy.init_node("mycobot_control", anonymous=True)
-    
-#     # Initialize robot connection
-#     port = rospy.get_param("~port", "/dev/ttyUSB0")
-#     baud = rospy.get_param("~baud", 115200)
-#     mc = MyCobot(port, baud)
-    
-#     # Wait for robot to initialize
-#     time.sleep(0.5)
-    
-#     # Set the robot mode
-#     mc.set_fresh_mode(1)
-#     time.sleep(0.5)
-    
-#     # Example angles for each joint (in degrees)
-#     target_angles = [0, 0, 0, 0, 0, 0]  # Home position
-    
-#     try:
-
-#         positions = [
-#         [30, -30, 0, 0, 0, 0],   # Position 1
-#         [-30, -30, 0, 0, 0, 0],  # Position 2
-#         [0, 0, 0, 0, 0, 0],      # Home
-#         [30, -30, 0, 0, 0, 0],   # Position 1
-#         [-30, -30, 0, 0, 0, 0],  # Position 2
-#         [0, 0, 0, 0, 0, 0], 
-#         ]
-
-#         for position in positions:
-#             mc.send_angles(position, 10)
-#             time.sleep(2)
-        
-#         # Get current angles to verify position
-#         current_angles = mc.get_angles()
-#         rospy.loginfo("Current joint angles: {}".format(current_angles))
-        
-#     except Exception as e:
-#         rospy.logerr("An error occurred: {}".format(str(e)))
-
-# if __name__ == "__main__":
-#     main()
+    demo = MoveItDemo()
+    demo.run()

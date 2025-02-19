@@ -1,89 +1,77 @@
 #!/usr/bin/env python3
 import rospy
-import sys
-import moveit_commander
-from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
-import math
-import termios
-import tty
-from std_msgs.msg import String  # Um die String-Nachricht zu empfangen
+import time
+from std_msgs.msg import String  # Import ROS message type
+from pymycobot.mycobot import MyCobot
 
-class MoveItController:
+class GestureControl:
     def __init__(self):
-        # Initialize MoveIt! and ROS
-        moveit_commander.roscpp_initialize(sys.argv)
-        rospy.init_node("moveit_controller", anonymous=True)
+        # ---- Initialize ROS Node ---- #
+        rospy.init_node("gesture_control", anonymous=True)
+        
+        # ---- Initialize MyCobot ---- #
+        self.port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
+        self.baud = rospy.get_param("~baud", 115200)
+        self.mc = MyCobot(self.port, self.baud)
 
-        # Create MoveIt! arm group
-        self.arm = moveit_commander.MoveGroupCommander("arm_group")
+        # ---- Movement Configuration ---- #
+        self.speed = 20  # Adjust for slower movement (1-100)
+        self.running = False  # Control flag
+        self.fist_detected = False  # Prevent multiple triggers of fist detection
 
-        # Allow replanning
-        self.arm.allow_replanning(True)
-
-        # Set tolerances
-        self.arm.set_goal_position_tolerance(0.01)
-        self.arm.set_goal_orientation_tolerance(0.05)
-
-        rospy.loginfo("MoveItController initialized!")
-
-        # Subscriber zum Empfangen der Handbewegungsrichtung
+        # ---- ROS Subscriber ---- #
         self.subscriber = rospy.Subscriber("/hand_direction", String, self.hand_direction_callback)
+        
+        rospy.loginfo("GestureControl node started. Listening for hand direction commands.")
+
+    def move_joint(self, joint_id, direction):
+        """Move a joint in a direction with jog control."""
+        self.running = True
+        dir_value = 1 if direction == "up" or direction == "left" else 0  # 1 = Increase, 0 = Decrease
+        rospy.loginfo(f"Moving Joint {joint_id} {'UP/LEFT' if dir_value == 1 else 'DOWN/RIGHT'} at speed {self.speed}.")
+        self.mc.jog_angle(joint_id, dir_value, self.speed)
+
+    def stop_movement(self):
+        """Stops all movement."""
+        self.running = False
+        self.mc.jog_stop()
+        rospy.loginfo("Movement stopped.")
 
     def move_to_zero(self):
-        """ Moves all joints to zero position """
-        rospy.loginfo("Moving all joints to zero position...")
-        zero_position = [0, 0, 0, 0, 0, 0]  # All joints to zero
-        self.arm.set_joint_value_target(zero_position)
-        self.arm.go(wait=True)
-        rospy.sleep(2)
-
-    def move_last_joint(self, direction):
-        """ Moves the last joint based on direction received from subscriber """
-        rospy.loginfo(f"Moving last joint {'UP' if direction == 'up' else 'DOWN'}...")
-
-        current_joints = self.arm.get_current_joint_values()
-        step_size = math.radians(5)
-
-        if direction == "up":
-            current_joints[-3] += step_size
-        elif direction == "down":
-            current_joints[-3] -= step_size
-
-        self.arm.set_joint_value_target(current_joints)
-        success = self.arm.go(wait=True)
-
-        if success:
-            rospy.loginfo("Last joint moved successfully!")
-        else:
-            rospy.logwarn("MoveIt! failed to move last joint.")
-
-        rospy.sleep(0.1)  # Small delay to avoid spamming movements
+        """Move all joints to zero position."""
+        rospy.loginfo("Moving to zero position...")
+        self.mc.send_angles([0, 0, 0, 0, 0, 0], self.speed)
+        time.sleep(2)  # Wait for motion to complete
 
     def hand_direction_callback(self, msg):
-        """ Callback-Funktion für den Subscriber, der die Handbewegungsrichtung verarbeitet """
-        direction = msg.data  # Die empfangene Richtung: 'up', 'down', 'left', 'right'
-        rospy.loginfo(f"Received hand direction: {direction}")
+        """Callback function to process received direction (e.g., "up", "down", "fist")."""
+        direction = msg.data.lower()
+        
+        # Handle "fist" gesture (reset to zero position)
+        if direction == "fist" and not self.fist_detected:
+            self.move_to_zero()
+            self.fist_detected = True  # Prevent multiple triggers of fist detection
+            return
+        elif direction != "fist":
+            self.fist_detected = False  # Reset flag when fist is no longer detected
 
-        # Basierend auf der Handbewegungsrichtung eine entsprechende Bewegung auslösen
-        if direction == 'up':
-            self.move_last_joint("up")
-        elif direction == 'down':
-            self.move_last_joint("down")
-        # Hier kannst du bei Bedarf weitere Richtungen implementieren (links, rechts)
-        elif direction == 'left':
-            rospy.loginfo("Hand direction is left. Implement movement logic if necessary.")
-        elif direction == 'right':
-            rospy.loginfo("Hand direction is right. Implement movement logic if necessary.")
+        # Stop any previous movement before starting new movement
+        self.stop_movement()
+
+        # Move joints based on direction
+        if direction == "up":
+            self.move_joint(4, "up")  # Move Joint 4 Up
+        elif direction == "down":
+            self.move_joint(4, "down")  # Move Joint 4 Down
+        elif direction == "left":
+            self.move_joint(1, "left")  # Move Joint 1 Left
+        elif direction == "right":
+            self.move_joint(1, "right")  # Move Joint 1 Right
 
     def run(self):
-        self.move_to_zero()  # Start by setting joints to zero
-        rospy.loginfo("Use Hand Movement Directions to Control the Arm")
-
-        rospy.spin()  # Wartet auf neue Nachrichten im Subscriber
-
-        # Shutdown MoveIt! properly
-        moveit_commander.roscpp_shutdown()
+        """Keep the node running."""
+        rospy.spin()
 
 if __name__ == "__main__":
-    controller = MoveItController()
-    controller.run()
+    gesture_control = GestureControl()
+    gesture_control.run()

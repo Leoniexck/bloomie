@@ -11,8 +11,8 @@ class PostureControl:
 
         # ---- Define Postures ---- #
         self.postures = {
-            "posture1": [0, 0, 0, 93, 0, 0],  # posture 1 ambient
-            "posture2": [0, -20, -20, -5, 0.3, 0.3]  # posture 2 desktop
+            "posture1": [0, 0, 0, 93, 0, -123],  # posture 1 ambient
+            "posture2": [0, -20, -20, -5, 0.3, 63]  # posture 2 desktop
         }
 
     def set_posture(self, posture):

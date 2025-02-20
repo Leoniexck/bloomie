@@ -1,77 +1,77 @@
-from pynput import keyboard
-import time
+#!/usr/bin/env python3
 import rospy
+import time
+from std_msgs.msg import String  # Import ROS message type
 from pymycobot.mycobot import MyCobot
 
-# Connection to MyCobot
-PORT = "/dev/ttyUSB0"  # Change to /dev/ttyACM0 if needed
-BAUD = 115200
-ANGLE_STEP = 5  # Angle increment step
+class GestureControl:
+    def __init__(self):
+        # ---- Initialize ROS Node ---- #
+        rospy.init_node("gesture_control", anonymous=True)
+        
+        # ---- Initialize MyCobot ---- #
+        self.port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
+        self.baud = rospy.get_param("~baud", 115200)
+        self.mc = MyCobot(self.port, self.baud)
 
-# Initialize the robot connection
-mc = MyCobot(PORT, BAUD)
+        # ---- Movement Configuration ---- #
+        self.speed = 20  # Adjust for slower movement (1-100)
+        self.running = False  # Control flag
+        self.fist_detected = False  # Prevent multiple triggers of fist detection
 
-# Get the current joint angles from the robot
-joint_angles = mc.get_angles()
+        # ---- ROS Subscriber ---- #
+        self.subscriber = rospy.Subscriber("/hand_direction", String, self.hand_direction_callback)
+        
+        rospy.loginfo("GestureControl node started. Listening for hand direction commands.")
 
-# If `get_angles()` returns None or incorrect values, set default angles
-if joint_angles is None or len(joint_angles) != 6:
-    joint_angles = [0, 0, 0, 0, 0, 0]
+    def move_joint(self, joint_id, direction):
+        """Move a joint in a direction with jog control."""
+        self.running = True
+        dir_value = 1 if direction == "up" or direction == "left" else 0  # 1 = Increase, 0 = Decrease
+        rospy.loginfo(f"Moving Joint {joint_id} {'UP/LEFT' if dir_value == 1 else 'DOWN/RIGHT'} at speed {self.speed}.")
+        self.mc.jog_angle(joint_id, dir_value, self.speed)
 
-print(f"Starting Joint Angles: {joint_angles}")
+    def stop_movement(self):
+        """Stops all movement."""
+        self.running = False
+        self.mc.jog_stop()
+        rospy.loginfo("Movement stopped.")
 
-def move_robot():
-    """Send updated joint angles to the robot and ensure it's active"""
-    if mc.get_fresh_mode() == 1:
-        print("⚠️ Robot is in free mode. Disabling...")
-        mc.set_fresh_mode(0)
-        time.sleep(0.5)
+    def move_to_zero(self):
+        """Move all joints to zero position."""
+        rospy.loginfo("Moving to zero position...")
+        self.mc.send_angles([0, 0, 0, 0, 0, 0], self.speed)
+        time.sleep(2)  # Wait for motion to complete
 
-    if mc.is_paused():
-        print("⚠️ Robot is paused. Resuming...")
-        mc.resume()
-        time.sleep(0.5)
+    def hand_direction_callback(self, msg):
+        """Callback function to process received direction (e.g., "up", "down", "fist")."""
+        direction = msg.data.lower()
+        
+        # Handle "fist" gesture (reset to zero position)
+        if direction == "fist" and not self.fist_detected:
+            self.move_to_zero()
+            self.fist_detected = True  # Prevent multiple triggers of fist detection
+            return
+        elif direction != "fist":
+            self.fist_detected = False  # Reset flag when fist is no longer detected
 
-    mc.send_angles(joint_angles, 10)
-    print(f"New Joint Angles: {joint_angles}")
+        # Stop any previous movement before starting new movement
+        self.stop_movement()
 
-def reset_robot():
-    """ Reset the robot to home position [0,0,0,0,0,0] """
-    global joint_angles
-    joint_angles = [0, 0, 0, 0, 0, 0]
-    move_robot()
-    print("🔄 Robot returned to home position!")
+        # Move joints based on direction
+        if direction == "up":
+            self.move_joint(4, "up")  # Move Joint 4 Up
+        elif direction == "down":
+            self.move_joint(4, "down")  # Move Joint 4 Down
+        elif direction == "left":
+            self.move_joint(1, "left")  # Move Joint 1 Left
+        elif direction == "right":
+            self.move_joint(1, "right")  # Move Joint 1 Right
 
-def on_press(key):
-    """ Handle key press events and update joint angles """
-    global joint_angles
-    try:
-        if key == keyboard.Key.up:
-            joint_angles[0] += ANGLE_STEP
-        elif key == keyboard.Key.down:
-            joint_angles[0] -= ANGLE_STEP
-        elif key == keyboard.Key.right:
-            joint_angles[1] += ANGLE_STEP
-        elif key == keyboard.Key.left:
-            joint_angles[1] -= ANGLE_STEP
-        elif key == keyboard.Key.space:  # Reset position when Space is pressed
-            reset_robot()
-        elif key.char == 'q':  # Exit on 'q'
-            print("Exiting keyboard control...")
-            return False  # Stops the keyboard listener
-        move_robot()
-    except AttributeError:
-        pass
-
-def keyboard_control():
-    """ Start the ROS node and listen for keyboard input """
-    rospy.init_node("mycobot_keyboard_control", anonymous=True)
-    print("🎮 Control the robot with arrow keys.")
-    print("🔄 Press 'Space' to reset to [0,0,0,0,0,0]")
-    print("❌ Press 'Q' to exit.")
-
-    with keyboard.Listener(on_press=on_press) as listener:
-        listener.join()
+    def run(self):
+        """Keep the node running."""
+        rospy.spin()
 
 if __name__ == "__main__":
-    keyboard_control()
+    gesture_control = GestureControl()
+    gesture_control.run()

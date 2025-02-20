@@ -2,13 +2,15 @@
 import rospy
 import time
 from pymycobot.mycobot import MyCobot
-from pynput import keyboard  # Non-root key listener
+from pynput import keyboard 
+from postures import PostureControl
 
 # ---- Initialize MyCobot ---- #
 rospy.init_node("mycobot_controller", anonymous=True)
 port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
 baud = rospy.get_param("~baud", 115200)
 mc = MyCobot(port, baud)
+pc = PostureControl(mc)
 
 # ---- Movement Configuration ---- #
 speed = 20  # Adjust for slower movement (1-100)
@@ -28,6 +30,8 @@ key_bindings = {
     "h": (5, "down"),  # Move Joint 5 Down
     "u": (6, "up"),    # Move Joint 6 Up
     "j": (6, "down"),  # Move Joint 6 Down
+    "1": "posture1",   # Set Posture to 1
+    "2": "posture2"    # Set Posture to 2
 }
 
 def move_joint(joint_id, direction):
@@ -44,20 +48,31 @@ def stop_movement():
     running = False
     mc.jog_stop()
     print("Movement stopped.")
+    print(mc.get_angles())
 
 def on_press(key):
     """Handle key press events."""
     try:
         char = key.char  # Get character of the key pressed
-        if char in key_bindings:
+
+        # If the key is for joint movement
+        if char in key_bindings and isinstance(key_bindings[char], tuple):
             joint_id, direction = key_bindings[char]
             move_joint(joint_id, direction)
+
+        # If the key is for setting a posture
+        elif char in key_bindings and isinstance(key_bindings[char], str):
+            posture = key_bindings[char]
+            print(f"Setting posture: {posture}")
+            pc.set_posture(posture)
+
         elif char == " ":
             stop_movement()
         elif char == "q":
             stop_movement()
             print("Exiting control mode.")
             return False  # Stop listener and exit
+
     except AttributeError:
         pass  # Ignore special keys
 
@@ -74,7 +89,10 @@ def keyboard_control():
     """Start listening for keyboard events."""
     print("\n### MyCobot Keyboard Control ###")
     print("Use W/S, E/D, R/F, T/G, Y/H, U/J to control joints 1-6.")
+    print("Press 1 for Posture 1, Press 2 for Posture 2.")
     print("Press SPACE to stop movement. Press 'q' to quit.\n")
+
+    pc.set_posture("posture1")
 
     with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
         listener.join()  # Keep listening for key events

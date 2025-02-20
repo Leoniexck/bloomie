@@ -30,7 +30,7 @@ class GestureControl:
     def move_joint(self, joint_id, direction):
         """Move a joint in a direction with jog control."""
         self.running = True
-        dir_value = 1 if direction == "up" or direction == "left" else 0  # 1 = Increase, 0 = Decrease
+        dir_value = 1 if direction == "down" or direction == "left" else 0  # 1 = Increase, 0 = Decrease
         rospy.loginfo(f"Moving Joint {joint_id} {'UP/LEFT' if dir_value == 1 else 'DOWN/RIGHT'} at speed {self.speed}.")
         self.mc.jog_angle(joint_id, dir_value, self.speed)
 

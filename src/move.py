@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import rospy
 import time
+import threading
 from std_msgs.msg import String  # Import ROS message type
 from pymycobot.mycobot import MyCobot
 
@@ -10,7 +11,7 @@ class GestureControl:
         rospy.init_node("gesture_control", anonymous=True)
         
         # ---- Initialize MyCobot ---- #
-        self.port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
+        self.port = rospy.get_param("~port", "/dev/ttyUSB1")  # Adjust your port
         self.baud = rospy.get_param("~baud", 115200)
         self.mc = MyCobot(self.port, self.baud)
 
@@ -20,30 +21,53 @@ class GestureControl:
         self.fist_detected = False  # Prevent multiple triggers of fist detection
         self.last_command = None  # Stores the last movement command
         self.last_command_time = 0  # Timestamp of the last command
-        self.command_cooldown = 0.2  # Only process new commands every 0.2s (200ms)
+        self.command_cooldown = 0.3  # Process new commands every 0.3s (300ms)
+
+        # ---- Active Movement Tracking ---- #
+        self.active_movement = False  # Keeps track of movement status
+        self.movement_thread = None  # Thread to handle continuous jog motion
 
         # ---- ROS Subscriber ---- #
-        self.subscriber = rospy.Subscriber("/hand_direction", String, self.hand_direction_callback)
+        self.subscriber = rospy.Subscriber("/gesture_selection", String, self.hand_direction_callback)
         
         rospy.loginfo("GestureControl node started. Listening for hand direction commands.")
 
     def move_joint(self, joint_id, direction):
-        """Move a joint in a direction with jog control."""
+        """Continuously move a joint in a direction with jog control."""
         self.running = True
         dir_value = 1 if direction == "down" or direction == "left" else 0  # 1 = Increase, 0 = Decrease
-        rospy.loginfo(f"Moving Joint {joint_id} {'UP/LEFT' if dir_value == 1 else 'DOWN/RIGHT'} at speed {self.speed}.")
-        self.mc.jog_angle(joint_id, dir_value, self.speed)
+        rospy.loginfo(f"Moving Joint {joint_id} {'DOWN/LEFT' if dir_value == 1 else 'UP/RIGHT'} at speed {self.speed}.")
+
+        # Prevent duplicate movement threads
+        if self.active_movement:
+            return
+
+        self.active_movement = True
+
+        def jog_movement():
+            """Threaded movement execution"""
+            while self.active_movement:
+                self.mc.jog_angle(joint_id, dir_value, self.speed)
+                time.sleep(0.1)  # Small delay to allow continuous smooth movement
+
+        # Start a separate thread for jogging
+        self.movement_thread = threading.Thread(target=jog_movement)
+        self.movement_thread.start()
 
     def stop_movement(self):
         """Stops all movement."""
-        if self.running:  # Prevent unnecessary stops
+        if self.running:
             self.running = False
+            self.active_movement = False  # Stop the movement thread
+            if self.movement_thread:
+                self.movement_thread.join()  # Ensure thread stops safely
             self.mc.jog_stop()
             rospy.loginfo("Movement stopped.")
 
     def move_to_zero(self):
         """Move all joints to zero position."""
         rospy.loginfo("Moving to zero position...")
+        self.stop_movement()  # Ensure no movement is active before sending angles
         self.mc.send_angles([0, 0, 0, 0, 0, 0], self.speed)
         time.sleep(2)  # Wait for motion to complete
 
@@ -58,14 +82,6 @@ class GestureControl:
 
         self.last_command = direction  # Update last command
         self.last_command_time = current_time  # Update last command time
-
-        # Handle "fist" gesture (reset to zero position)
-        if direction == "fist" and not self.fist_detected:
-            self.move_to_zero()
-            self.fist_detected = True  # Prevent multiple triggers of fist detection
-            return
-        elif direction != "fist":
-            self.fist_detected = False  # Reset flag when fist is no longer detected
 
         # Stop movement if "none" is received
         if direction == "none":

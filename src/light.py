@@ -8,7 +8,7 @@ class LightController:
         rospy.init_node("light_controller", anonymous=True)
 
         # Serial connection to microcontroller (adjust `/dev/ttyUSB1` for your setup)
-        self.serial_port = "/dev/ttyUSB0"
+        self.serial_port = "/dev/ttyUSB1"
         self.baud_rate = 115200
 
         try:

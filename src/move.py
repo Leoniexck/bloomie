@@ -4,7 +4,6 @@ import time
 import threading
 from std_msgs.msg import String, Bool  # Import ROS message types
 from pymycobot.mycobot import MyCobot
-from follow_move import FollowMoveControl  # ✅ Import FollowMoveControl
 
 class GestureControl:
     def __init__(self, mc):
@@ -53,10 +52,9 @@ if __name__ == "__main__":
     rospy.init_node("main_control")
 
     # Initialize MyCobot
-    mc = MyCobot("/dev/ttyUSB1", 115200)
+    mc = MyCobot("/dev/ttyUSB0", 115200)
 
     # Initialize gesture and follow movement control
     gesture_control = GestureControl(mc)
-    follow_move_control = FollowMoveControl(mc)
 
     rospy.spin()  # Keep the node running

@@ -7,7 +7,7 @@ from sensor_msgs.msg import JointState
 
 # Initialize MyCobot connection
 def init_cobot():
-    port = rospy.get_param("~port", "/dev/ttyUSB1")
+    port = rospy.get_param("~port", "/dev/ttyUSB0")
     baud = rospy.get_param("~baud", 115200)
     print(f"Connecting to MyCobot on {port} at {baud} baud")
     

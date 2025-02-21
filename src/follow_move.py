@@ -1,51 +1,72 @@
 #!/usr/bin/env python3
+from std_msgs.msg import Int32MultiArray  # Subscriber receives message as a list
+from pymycobot.mycobot import MyCobot
 import rospy
-from std_msgs.msg import Int32MultiArray
 
-# Movement speed
+# Robot connection settings
+
+DIRECTION_INCREASE = 1
+DIRECTION_DECREASE = 0
 JOINT_SPEED = 5
+
+# Predefined lamp position
+LAMP_POSITION = [0, -30, -10, 0, 0, 0]
+
 
 # Joint movement limits (degrees)
 LIMIT_BY_JOINT_ID = {
-    1: (-180, 0),  # Joint 1 (horizontal movement)
-    4: (0, -90)    # Joint 4 (vertical movement)
+    1: (-180, 0),   # Joint 1 (horizontal movement)
+    4: (0, -90)     # Joint 4 (vertical movement)
 }
 
-class FollowMoveControl:
-    def __init__(self, mc):
-        """Initialize FollowMoveControl with MyCobot instance."""
-        self.mc = mc
+class FollowControl:
+    def __init__(self):
+        """Initialize the ROS node and MyCobot connection."""
+        rospy.init_node("gesture_control", anonymous=True)
+
+        self.port = rospy.get_param("~port", "/dev/ttyUSB0")
+        self.baud = rospy.get_param("~baud", 115200)
+        self.mc = MyCobot(self.port, self.baud)
+
         self.speed = JOINT_SPEED
+        self.running = True
         self.last_joint_directions = {}  
         self.threshold = 5
 
         # ROS Subscriber for hand movement
         self.subscriber = rospy.Subscriber("/hand_direction", Int32MultiArray, self.hand_direction_callback)
-        rospy.loginfo("FollowMoveControl node started. Listening for hand direction commands.")
+        rospy.loginfo("GestureControl node started. Listening for hand direction commands.")
+
+        # Move to initial lamp position
+        self.mc.send_angles(LAMP_POSITION, 20)
+
+        
 
     def stop_movement(self):
         """Stops all movement."""
+        self.running = False
         self.mc.jog_stop()
         rospy.loginfo("Movement stopped.")
 
     def joint_within_constraints(self, joint_id: int, direction: int):
         """Check if the joint can move in the given direction without exceeding its limits."""
         angles = self.mc.get_angles()
-        rospy.logwarn(f"Current Angles: {angles}")
+        rospy.logwarn(f"Coordintes {angles}")
+
 
         if not angles or len(angles) < 6:
             rospy.logwarn("Failed to retrieve angles or invalid data received.")
             return False  # Prevent movement if angles are unavailable
 
-        current_angle = angles[joint_id - 1]  # Joints are 1-based, list is 0-based
-        min_angle, max_angle = LIMIT_BY_JOINT_ID.get(joint_id, (-180, 180))  # Default limits if not found
+        current_angle = angles[0]  # Joints are 1-based, but list is 0-based
+        min_angle, max_angle = LIMIT_BY_JOINT_ID.get(0, [-180, 0])  # Default limits if not found
 
         # Check if the joint is about to exceed its constraints
-        if direction == 0 and current_angle <= min_angle:
+        if direction == DIRECTION_DECREASE and current_angle <= min_angle:
             rospy.logwarn(f"Joint {joint_id} is at min limit ({min_angle}°), cannot move further left/down.")
             return False
 
-        if direction == 1 and current_angle >= max_angle:
+        if direction == DIRECTION_INCREASE and current_angle >= max_angle:
             rospy.logwarn(f"Joint {joint_id} is at max limit ({max_angle}°), cannot move further right/up.")
             return False
 
@@ -71,18 +92,11 @@ class FollowMoveControl:
 
         # Move Joint 1 (horizontal) based on x movement
         if abs(x) > self.threshold:
-            direction = 1 if x > 0 else 0  # 1 = Right, 0 = Left
+            direction = DIRECTION_INCREASE if x > 0 else DIRECTION_DECREASE
 
             # Check if movement is allowed within constraints
             if self.joint_within_constraints(1, direction):
                 self.jog_angle_wrapper(1, direction, self.speed)
-
-        # Move Joint 4 (vertical) based on y movement
-        if abs(y) > self.threshold:
-            direction = 1 if y > 0 else 0  # 1 = Up, 0 = Down
-
-            if self.joint_within_constraints(4, direction):
-                self.jog_angle_wrapper(4, direction, self.speed)
 
     def hand_direction_callback(self, msg: Int32MultiArray):
         """Receives hand movement vectors and moves joints accordingly."""
@@ -97,18 +111,27 @@ class FollowMoveControl:
 
     def jog_angle_wrapper(self, joint_id: int, direction: int, speed: int):
         """Moves the robot in a direction while ensuring constraints and direction changes are handled properly."""
-        if direction not in [0, 1]:
+        if direction not in [DIRECTION_DECREASE, DIRECTION_INCREASE]:
             rospy.logwarn(f"Invalid direction {direction}. Use 0 (Decrease) or 1 (Increase).")
             return
 
         try:
             if self.handle_change_in_direction(joint_id, direction):
-                rospy.loginfo(f"Change in direction detected. Stopping Joint {joint_id}.")
+                print("change detected")
                 self.stop_movement()
+                rospy.loginfo(f"Change in direction detected. Stopping Joint {joint_id}.")
                 return
 
             self.mc.jog_angle(joint_id, direction, speed)
-            rospy.loginfo(f"Moved Joint {joint_id} {'Right' if direction == 1 else 'Left'} (Direction: {direction})")
+            #rospy.loginfo(f"Moved Joint {joint_id} {'Right' if direction == 1 else 'Left'} (Direction: {direction})")
         except Exception as e:
             rospy.logerr(f"Exception in jog_angle_wrapper: {e}")
 
+    def run(self):
+        """Runs the ROS node."""
+        rospy.spin()
+
+
+if __name__ == "__main__":
+    follow_control = FollowControl()
+    follow_control.run()

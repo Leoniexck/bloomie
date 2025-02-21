@@ -2,122 +2,128 @@
 import rospy
 import time
 from pymycobot.mycobot import MyCobot
-from pynput import keyboard 
+from pynput import keyboard
 from postures import PostureControl
 from std_msgs.msg import String  # Import ROS message type for LED control
 
-# ---- Initialize MyCobot ---- #
+# ---- Initialize ROS Node ---- #
 rospy.init_node("mycobot_controller", anonymous=True)
-port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
+
+# ---- Initialize MyCobot ---- #
+port = rospy.get_param("~port", "/dev/ttyACM0")  # Adjust your port if necessary
 baud = rospy.get_param("~baud", 115200)
 mc = MyCobot(port, baud)
 pc = PostureControl(mc)
 
 # ---- Movement Configuration ---- #
-speed = 20  # Adjust for slower movement (1-100)
+speed = 20  # Movement speed (1-100)
 running = False  # Control flag
 
-# ROS Publisher for LED control
-led_pub = rospy.Publisher("/led_control", String, queue_size=10)
+# ---- LED Control Variables ---- #
+brightness = 255  # Start at full brightness (0-255)
 
-# ---- Key Bindings ---- #
-key_bindings = {
-    "w": (1, "up"),    # Move Joint 1 Up
-    "s": (1, "down"),  # Move Joint 1 Down
-    "e": (2, "up"),    # Move Joint 2 Up
-    "d": (2, "down"),  # Move Joint 2 Down
-    "r": (3, "up"),    # Move Joint 3 Up
-    "f": (3, "down"),  # Move Joint 3 Down
-    "t": (4, "up"),    # Move Joint 4 Up
-    "g": (4, "down"),  # Move Joint 4 Down
-    "y": (5, "up"),    # Move Joint 5 Up
-    "h": (5, "down"),  # Move Joint 5 Down
-    "u": (6, "up"),    # Move Joint 6 Up
-    "j": (6, "down"),  # Move Joint 6 Down
-    "1": "posture1",   # Set Posture to 1
-    "2": "posture2"    # Set Posture to 2
+# ---- ROS Publisher for LED control ---- #
+led_pub = rospy.Publisher("/led_control", String, queue_size=5)
+rospy.sleep(1)  # Allow time for the publisher to register
+
+# ---- Preset Colors ---- #
+color_presets = {
+    "5": "toggle",        # Toggle Light ON/OFF
+    "6": "set_color 255 0 0",  # 🔴 Red
+    "7": "set_color 0 0 255",  # 🔵 Blue
+    "8": "set_color 255 165 0",  # 🟠 Orange
+    "9": "set_color 0 255 0",  # 🟢 Green
+    "0": "set_color 0 0 0"  # ⚫ Off
 }
 
+# ---- Move Joint Function ---- #
 def move_joint(joint_id, direction):
-    """Move a joint smoothly in a direction with jog control."""
+    """Move a joint in a direction using jog control."""
     global running
     running = True
     dir_value = 1 if direction == "up" else 0  # 1 = Increase, 0 = Decrease
-    print(f"Moving Joint {joint_id} {'UP' if direction == 'up' else 'DOWN'} at speed {speed}.")
+    print(f"🎯 Moving Joint {joint_id} {'UP' if direction == 'up' else 'DOWN'} at speed {speed}.")
     mc.jog_angle(joint_id, dir_value, speed)
 
+# ---- Stop Movement ---- #
 def stop_movement():
     """Stops all joint movement."""
     global running
-    running = False
-    mc.jog_stop()
-    print("Movement stopped.")
-    print(mc.get_angles())
+    if running:
+        running = False
+        mc.jog_stop()
+        print("🛑 Movement stopped.")
 
+# ---- LED Control Function ---- #
+def control_led(command):
+    """Publish LED control command to ROS topic."""
+    led_pub.publish(command)
+    print(f"💡 LED Command Sent: {command}")
+
+# ---- Adjust Brightness ---- #
+def adjust_brightness(increase=True):
+    """Increase or decrease LED brightness"""
+    global brightness
+    step = 25  # Change brightness by 25 per step
+
+    if increase:
+        brightness = min(brightness + step, 255)  # Ensure it doesn't go above 255
+    else:
+        brightness = max(brightness - step, 0)    # Ensure it doesn't go below 0
+
+    led_pub.publish(f"brightness {brightness}")  # Send brightness update
+    print(f"💡 Brightness set to: {brightness}")
+
+# ---- Keyboard Press Handler ---- #
 def on_press(key):
     """Handle key press events."""
     try:
-        char = key.char  # Get character of the key pressed
+        char = key.char  # Get character of key pressed
 
-        # If the key is for joint movement
-        if char in key_bindings and isinstance(key_bindings[char], tuple):
-            joint_id, direction = key_bindings[char]
-            move_joint(joint_id, direction)
+        # ---- Joint Movement ---- #
+        if char in "wsedrftgyhuj":
+            move_joint({"w": (1, "up"), "s": (1, "down"), "e": (2, "up"), "d": (2, "down"),
+                        "r": (3, "up"), "f": (3, "down"), "t": (4, "up"), "g": (4, "down"),
+                        "y": (5, "up"), "h": (5, "down"), "u": (6, "up"), "j": (6, "down")}[char])
 
-        # If the key is for setting a posture
-        elif char in key_bindings and isinstance(key_bindings[char], str):
-            posture = key_bindings[char]
-            print(f"Setting posture: {posture}")
-            pc.set_posture(posture)
+        # ---- LED Controls (Using Predefined Colors) ---- #
+        elif char in color_presets:
+            control_led(color_presets[char])
 
-        # ---- LED Controls ---- #
-        elif char == "5":  
-            led_pub.publish("toggle")  
-            print("💡 LED Toggle Command Sent")
+        # ---- Brightness Control ---- #
+        elif char == "i": adjust_brightness(True)   # Increase Brightness
+        elif char == "k": adjust_brightness(False)  # Decrease Brightness
 
-        elif char == "6":  
-            led_pub.publish("red")
-            print("🔴 LED Red Command Sent")
-
-        elif char == "7":  
-            led_pub.publish("blue")
-            print("🔵 LED Blue Command Sent")
-
-        elif char == "8":  
-            led_pub.publish("off")
-            print("⚫ LED Off Command Sent")
-
+        # ---- Stop Movement ---- #
         elif char == " ":
             stop_movement()
+
+        # ---- Quit ---- #
         elif char == "q":
             stop_movement()
-            print("Exiting control mode.")
-            return False  # Stop listener and exit
+            print("🚪 Exiting control mode.")
+            return False  # Stop listener
 
     except AttributeError:
         pass  # Ignore special keys
 
-def on_release(key):
-    """Handle key release events to stop movement."""
-    try:
-        char = key.char
-        if char in key_bindings:
-            stop_movement()
-    except AttributeError:
-        pass  # Ignore special keys
-
+# ---- Main Control Function ---- #
 def keyboard_control():
     """Start listening for keyboard events."""
-    print("\n### MyCobot Keyboard Control ###")
-    print("Use W/S, E/D, R/F, T/G, Y/H, U/J to control joints 1-6.")
-    print("Press 1 for Posture 1, Press 2 for Posture 2.")
-    print("Press 5 to Toggle LED, 6 for Red, 7 for Blue, 8 to turn OFF.")
-    print("Press SPACE to stop movement. Press 'q' to quit.\n")
+    print("\n### 🦾 MyCobot Keyboard Control ###")
+    print("🎮 Use W/S, E/D, R/F, T/G, Y/H, U/J to control joints 1-6.")
+    print("📌 Press 1 for Posture 1, Press 2 for Posture 2.")
+    print("💡 LED Controls: Press 5 (Toggle), 6 (Red), 7 (Blue), 8 (Off), 9 (Green), 0 (Orange)")
+    print("🔆 Brightness Control: Press I (Increase), K (Decrease)")
+    print("🔄 Press SPACE to stop movement.")
+    print("❌ Press Q to quit.\n")
 
+    # Set initial posture
     pc.set_posture("posture1")
 
-    with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
+    with keyboard.Listener(on_press=on_press) as listener:
         listener.join()
 
+# ---- Run Script ---- #
 if __name__ == "__main__":
     keyboard_control()

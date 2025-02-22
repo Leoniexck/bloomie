@@ -19,7 +19,7 @@ The `Bloomie` repository contains ROS nodes and scripts to control the MyCobot r
 - `move.py`: Handles gesture-based movement of the robotic arm.
 - `posture_control.py`: Sets the robot to predefined postures using ROS topics.
 - `postures.py`: Contains predefined postures for the robotic arm.
-- `sync.py`: Synchronizes joint states from MoveIt! with the real robot.
+- `sync.py`: Synchronizes joint state data from ROS topics with the MyCobot robotic arm, ensuring real-time movement updates.
 
 ## Setup
 

@@ -10,7 +10,7 @@ class PostureControl:
         rospy.init_node("posture_control", anonymous=True)
         
         # ---- Initialize MyCobot ---- #
-        self.port = rospy.get_param("~port", "/dev/ttyUSB0")  # Adjust your port
+        self.port = rospy.get_param("~port", "/dev/ttyUSB1")  # Adjust your port
         self.baud = rospy.get_param("~baud", 115200)
         self.mc = MyCobot(self.port, self.baud)
 

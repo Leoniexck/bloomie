@@ -3,12 +3,12 @@ import rospy
 import serial  # Used to communicate with external microcontroller
 from std_msgs.msg import String
 
-class LightController:
+class LightConnector:
     def __init__(self):
         rospy.init_node("light_controller", anonymous=True)
 
         # Serial connection to microcontroller (adjust `/dev/ttyUSB1` for your setup)
-        self.serial_port = "/dev/ttyUSB1"
+        self.serial_port = "/dev/ttyUSB0"
         self.baud_rate = 115200
 
         try:
@@ -35,5 +35,5 @@ class LightController:
         rospy.spin()
 
 if __name__ == "__main__":
-    light_controller = LightController()
-    light_controller.run()
+    light_connector = LightConnector()
+    light_connector.run()

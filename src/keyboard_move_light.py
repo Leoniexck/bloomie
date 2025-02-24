@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import rospy
-import time
 from pymycobot.mycobot import MyCobot
 from pynput import keyboard
 from postures import PostureControl
